@@ -3,7 +3,7 @@ package com.edu.chamados.shared.security;
 import com.edu.chamados.shared.web.ApiError;
 import com.edu.chamados.users.entities.UserAccount;
 import com.edu.chamados.users.repositories.UserRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
@@ -36,7 +36,7 @@ public class SecurityConfig {
         DaoAuthenticationProvider provider = new DaoAuthenticationProvider(users); provider.setPasswordEncoder(encoder); return provider;
     }
     @Bean AuthenticationManager authenticationManager(AuthenticationConfiguration configuration) throws Exception { return configuration.getAuthenticationManager(); }
-    @Bean SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthenticationFilter jwt, ObjectMapper mapper, DaoAuthenticationProvider provider) throws Exception {
+    @Bean SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthenticationFilter jwt, JsonMapper mapper, DaoAuthenticationProvider provider) throws Exception {
         http.csrf(csrf -> csrf.disable()).sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a.requestMatchers("/auth/**", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/setores/**", "/categorias/**").hasAnyRole("ADMIN", "TECNICO", "SOLICITANTE")
@@ -53,7 +53,7 @@ public class SecurityConfig {
             .authenticationProvider(provider).addFilterBefore(jwt, UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
-    private static void writeError(ObjectMapper mapper, HttpServletResponse response, HttpStatus status, String message) throws java.io.IOException {
+    private static void writeError(JsonMapper mapper, HttpServletResponse response, HttpStatus status, String message) throws java.io.IOException {
         response.setStatus(status.value()); response.setContentType("application/json");
         mapper.writeValue(response.getOutputStream(), new ApiError(LocalDateTime.now(), status.value(), message, ""));
     }
