@@ -21,6 +21,15 @@ O usuário ADMIN criado no primeiro início tem estas credenciais:
 - E-mail: `admin@ifrn.edu.br`
 - Senha: `Admin@123`
 
+As migrations também criam contas de demonstração para percorrer o fluxo:
+
+| Perfil | E-mail | Senha | Setor |
+| --- | --- | --- | --- |
+| SOLICITANTE | `ana@ifrn.edu.br` | `Solicita@123` | — |
+| TECNICO | `carla@ifrn.edu.br` | `Tecnica@123` | COTIC |
+
+As senhas dessas contas de demonstração são garantidas pelo aplicativo na inicialização para manter este fluxo de apresentação reproduzível. Para usar credenciais próprias, cadastre outros usuários.
+
 Registre um solicitante em `POST /auth/registrar` com `name`, `email`, `registration` e `password`. O registro sempre cria o perfil `SOLICITANTE`; não aceita perfil nem setor enviados pelo cliente. Faça login em `POST /auth/login` com e-mail e senha. Nas rotas protegidas, envie `Authorization: Bearer <token>`.
 
 ```http

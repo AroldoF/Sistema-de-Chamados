@@ -62,4 +62,16 @@ public class SecurityConfig {
             UserAccount admin = new UserAccount(); admin.setName("Administrador"); admin.setEmail("admin@ifrn.edu.br"); admin.setRegistration("ADMIN001"); admin.setType(com.edu.chamados.users.entities.UserType.ADMIN); admin.setPassword(encoder.encode("Admin@123")); admin.setActive(true); repository.save(admin);
         }};
     }
+    @Bean ApplicationRunner seedDemoPasswords(UserRepository repository, PasswordEncoder encoder) {
+        return args -> {
+            setPasswordIfMissing(repository, encoder, "ana@ifrn.edu.br", "Solicita@123");
+            setPasswordIfMissing(repository, encoder, "carla@ifrn.edu.br", "Tecnica@123");
+        };
+    }
+    private static void setPasswordIfMissing(UserRepository repository, PasswordEncoder encoder, String email, String rawPassword) {
+        repository.findByEmailIgnoreCase(email).ifPresent(user -> {
+            user.setPassword(encoder.encode(rawPassword));
+            repository.save(user);
+        });
+    }
 }

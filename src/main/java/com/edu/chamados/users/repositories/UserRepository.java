@@ -9,5 +9,6 @@ public interface UserRepository extends JpaRepository<UserAccount, Long>, JpaSpe
     boolean existsByEmailIgnoreCaseAndIdNot(String email, Long id);
     boolean existsByRegistrationAndIdNot(String registration, Long id);
     boolean existsByRegistration(String registration);
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "department")
     java.util.Optional<UserAccount> findByEmailIgnoreCase(String email);
 }
