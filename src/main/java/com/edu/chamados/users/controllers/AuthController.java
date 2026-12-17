@@ -14,6 +14,7 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
+import io.swagger.v3.oas.annotations.Operation;
 
 @RestController @RequestMapping("/auth")
 public class AuthController {
@@ -22,6 +23,7 @@ public class AuthController {
     public AuthController(AuthenticationManager authenticationManager, UserRepository users, PasswordEncoder encoder, JwtService jwt, UserService userService, @Value("${jwt.expiration-ms}") long expiration) {
         this.authenticationManager=authenticationManager; this.users=users; this.encoder=encoder; this.jwt=jwt; this.userService=userService; this.expiration=expiration;
     }
+    @Operation(security = {})
     @PostMapping("/registrar") @ResponseStatus(HttpStatus.CREATED)
     public UserResponse register(@RequestBody @Valid RegisterRequest request) {
         if (users.existsByEmailIgnoreCase(request.email())) throw new BusinessRuleException("O e-mail já está em uso.");
@@ -30,6 +32,7 @@ public class AuthController {
         user.setPassword(encoder.encode(request.password())); user.setType(UserType.SOLICITANTE); user.setActive(true);
         return userService.toResponse(users.save(user));
     }
+    @Operation(security = {})
     @PostMapping("/login") public AuthResponse login(@RequestBody @Valid AuthRequest request) {
         authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(request.email(), request.password()));
         UserAccount user=users.findByEmailIgnoreCase(request.email()).orElseThrow();
