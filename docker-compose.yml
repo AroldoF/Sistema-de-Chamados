@@ -21,6 +21,8 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/chamados
       DB_USERNAME: chamados
       DB_PASSWORD: chamados
+      JWT_SECRET: ${JWT_SECRET:-change-this-development-secret-key-at-least-32-bytes}
+      JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-3600000}
     depends_on:
       postgres:
         condition: service_healthy

@@ -9,4 +9,5 @@ import jakarta.validation.constraints.Size;
 public record UserRequest(@NotBlank @Size(max = 255) String name,
                           @NotBlank @Email @Size(max = 255) String email,
                           @NotBlank @Size(max = 40) String registration,
+                          @NotBlank @Size(min=8,max=72) String password,
                           @NotNull UserType type, Long departmentId) { }

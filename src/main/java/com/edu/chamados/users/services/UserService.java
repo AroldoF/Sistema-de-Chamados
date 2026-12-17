@@ -10,21 +10,26 @@ import com.edu.chamados.users.dtos.UserResponse;
 import com.edu.chamados.users.entities.UserAccount;
 import com.edu.chamados.users.entities.UserType;
 import com.edu.chamados.users.repositories.UserRepository;
+import com.edu.chamados.users.mappers.UserMapper;
 import jakarta.transaction.Transactional;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 @Service
 @Transactional
 public class UserService {
     private final UserRepository userRepository;
     private final DepartmentRepository departmentRepository;
-    public UserService(UserRepository userRepository, DepartmentRepository departmentRepository) { this.userRepository = userRepository; this.departmentRepository = departmentRepository; }
+    private final UserMapper userMapper;
+    private final PasswordEncoder passwordEncoder;
+    public UserService(UserRepository userRepository, DepartmentRepository departmentRepository, UserMapper userMapper, PasswordEncoder passwordEncoder) { this.userRepository = userRepository; this.departmentRepository = departmentRepository; this.userMapper = userMapper; this.passwordEncoder=passwordEncoder; }
 
     public UserResponse create(UserRequest request) {
+        if(request.type()!=UserType.TECNICO) throw new BusinessRuleException("O administrador pode cadastrar apenas técnicos.");
         validateUnique(request, null);
-        UserAccount user = new UserAccount(); apply(user, request); return toResponse(userRepository.save(user));
+        UserAccount user = userMapper.toEntity(request); applyDepartment(user, request); user.setPassword(passwordEncoder.encode(request.password())); return toResponse(userRepository.save(user));
     }
     public PageResponse<UserResponse> list(String name, UserType type, Long departmentId, Pageable pageable) {
         Specification<UserAccount> spec = (root, query, cb) -> {
@@ -34,10 +39,10 @@ public class UserService {
             if (departmentId != null) predicates.getExpressions().add(cb.equal(root.get("department").get("id"), departmentId));
             return predicates;
         };
-        return PageResponse.from(userRepository.findAll(spec, pageable).map(UserService::toResponse));
+        return PageResponse.from(userRepository.findAll(spec, pageable).map(userMapper::toResponse));
     }
-    public UserResponse get(Long id) { return toResponse(find(id)); }
-    public UserResponse update(Long id, UserRequest request) { UserAccount user = find(id); validateUnique(request, id); apply(user, request); return toResponse(user); }
+    public UserResponse get(Long id) { return userMapper.toResponse(find(id)); }
+    public UserResponse update(Long id, UserRequest request) { UserAccount user = find(id); if(request.type()!=UserType.TECNICO) throw new BusinessRuleException("O administrador pode manter apenas técnicos."); validateUnique(request, id); userMapper.update(request, user); applyDepartment(user, request); if(request.password()!=null && !request.password().isBlank()) user.setPassword(passwordEncoder.encode(request.password())); return toResponse(user); }
 
     public UserAccount find(Long id) { return userRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Usuário não encontrado.")); }
     private void validateUnique(UserRequest request, Long id) {
@@ -46,12 +51,11 @@ public class UserService {
         if (emailUsed) throw new BusinessRuleException("O e-mail já está em uso.");
         if (registrationUsed) throw new BusinessRuleException("A matrícula já está em uso.");
     }
-    private void apply(UserAccount target, UserRequest source) {
-        target.setName(source.name()); target.setEmail(source.email().toLowerCase()); target.setRegistration(source.registration()); target.setType(source.type());
-        if (source.type() == UserType.TECNICO) {
-            if (source.departmentId() == null) throw new BusinessRuleException("Técnico deve pertencer a um setor.");
-            target.setDepartment(departmentRepository.findById(source.departmentId()).orElseThrow(() -> new ResourceNotFoundException("Setor não encontrado.")));
-        } else target.setDepartment(null);
+    private void applyDepartment(UserAccount target, UserRequest source) {
+        target.setEmail(source.email().toLowerCase());
+        if (source.departmentId() == null) throw new BusinessRuleException("Técnico deve pertencer a um setor.");
+        target.setDepartment(departmentRepository.findById(source.departmentId()).orElseThrow(() -> new ResourceNotFoundException("Setor não encontrado.")));
     }
-    private static UserResponse toResponse(UserAccount u) { return new UserResponse(u.getId(), u.getName(), u.getEmail(), u.getRegistration(), u.getType(), u.getDepartment() == null ? null : u.getDepartment().getId(), u.getDepartment() == null ? null : u.getDepartment().getName()); }
+    public UserResponse toResponse(UserAccount user) { return userMapper.toResponse(user); }
+    public void deactivateTechnician(Long id) { UserAccount user=find(id); if(user.getType()!=UserType.TECNICO) throw new BusinessRuleException("Apenas técnicos podem ser desativados."); user.setActive(false); }
 }

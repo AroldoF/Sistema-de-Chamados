@@ -20,4 +20,5 @@ public class UserController {
     @GetMapping public PageResponse<UserResponse> list(@RequestParam(required = false) String nome, @RequestParam(required = false) UserType tipo, @RequestParam(required = false) Long setorId, @PageableDefault Pageable pageable) { return service.list(nome, tipo, setorId, pageable); }
     @GetMapping("/{id}") public UserResponse get(@PathVariable Long id) { return service.get(id); }
     @PutMapping("/{id}") public UserResponse update(@PathVariable Long id, @RequestBody @Valid UserRequest request) { return service.update(id, request); }
+    @PatchMapping("/{id}/desativar") @ResponseStatus(HttpStatus.NO_CONTENT) public void deactivate(@PathVariable Long id) { service.deactivateTechnician(id); }
 }
