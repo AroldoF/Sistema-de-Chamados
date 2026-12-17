@@ -1,48 +1,62 @@
 # API de Chamados do IFRN
 
-API REST para registrar e acompanhar chamados de suporte do IFRN. O projeto é um monólito modular em camadas: cada módulo reúne controller, service, repository, entidades e DTOs; regras de negócio ficam exclusivamente nos services.
+API REST em Spring Boot, com PostgreSQL, JPA, DTOs convertidos por MapStruct, autenticação JWT e autorização por perfil. O banco é versionado com Flyway.
 
 ## Executar
 
-Com Docker instalado, execute:
+Requer Docker e Docker Compose:
 
 ```bash
 docker compose up --build
 ```
 
-A API ficará disponível em `http://localhost:8080`. O compose cria e mantém os dados do PostgreSQL no volume `postgres_data`. Para encerrar, use `docker compose down`; acrescente `-v` apenas se desejar descartar também os dados do banco.
+A API fica em `http://localhost:8080`. Para encerrar sem apagar os dados: `docker compose down`. Para apagar também o volume do banco: `docker compose down -v`.
 
-## Rotas
+O segredo JWT de desenvolvimento e a validade do token são configuráveis por `JWT_SECRET` e `JWT_EXPIRATION_MS` (padrão: 3.600.000 ms). Defina um segredo próprio em qualquer ambiente compartilhado.
 
-[Documentação Swagger](http://localhost:8080/swagger-ui/index.html#/) ou `swagger-ui/index.html#/`
+## Autenticação
 
-| Recurso | Rotas |
-| --- | --- |
-| Setores | `POST`, `GET`, `GET /{id}`, `PUT /{id}`, `DELETE /{id}` em `/setores` |
-| Categorias | `POST`, `GET`, `GET /{id}`, `PUT /{id}`, `DELETE /{id}` em `/categorias`; `GET /setores/{id}/categorias` |
-| Usuários | `POST`, `GET`, `GET /{id}`, `PUT /{id}` em `/usuarios` |
-| Chamados | `POST`, `GET`, `GET /{id}`, `PATCH /{id}/assumir`, `PATCH /{id}/resolver`, `PATCH /{id}/cancelar` em `/chamados`; `POST /chamados/{id}/interacoes` |
+O usuário ADMIN criado no primeiro início tem estas credenciais:
 
-Listagens aceitam `page`, `size` (máximo 50) e `sort`, por exemplo `?page=0&size=10&sort=dataAbertura,desc` para chamados. As rotas também aceitam os filtros pedidos no enunciado: `nome`, `setorId`, `tipo`, `status`, `prioridade`, `categoriaId`, `solicitanteId`, `tecnicoId`, `dataInicio` e `dataFim`, conforme o recurso.
+- E-mail: `admin@ifrn.edu.br`
+- Senha: `Admin@123`
 
-Os dados iniciais incluem dois setores, quatro categorias, dois solicitantes e dois técnicos. Veja todas as chamadas no arquivo [`chamados.http`](chamados.http).
-
-## Exemplo
+Registre um solicitante em `POST /auth/registrar` com `name`, `email`, `registration` e `password`. O registro sempre cria o perfil `SOLICITANTE`; não aceita perfil nem setor enviados pelo cliente. Faça login em `POST /auth/login` com e-mail e senha. Nas rotas protegidas, envie `Authorization: Bearer <token>`.
 
 ```http
-POST /chamados
+POST /auth/login
 Content-Type: application/json
 
-{
-  "title": "Projetor sem imagem",
-  "description": "O projetor da sala 12 liga, mas não exibe imagem.",
-  "location": "Sala 12",
-  "priority": "ALTA",
-  "requesterId": 1,
-  "categoryId": 1
-}
+{"email":"admin@ifrn.edu.br","password":"Admin@123"}
 ```
 
-## Migrations
+## Rotas e perfis
 
-O esquema é criado por migrations Flyway em `src/main/resources/db/migration`; o Hibernate fica em modo `validate` e nunca cria ou altera tabelas. O Flyway registra cada versão e seu checksum em `flyway_schema_history`. Se o conteúdo de uma migration já aplicada for alterado, a validação falha porque o checksum deixa de corresponder. Por isso, uma correção entra sempre em uma migration nova. `ddl-auto=update` não é usado em produção porque mudanças implícitas no modelo podem alterar o banco sem revisão, histórico ou previsibilidade.
+| Rota | Acesso |
+| --- | --- |
+| `POST /auth/registrar`, `POST /auth/login` | Público |
+| `/setores/**`, `/categorias/**` (GET) | ADMIN, SOLICITANTE, TECNICO autenticados |
+| `/setores/**`, `/categorias/**` (demais métodos) | ADMIN |
+| `/usuarios/**` | ADMIN; cadastro/edição restritos a técnicos |
+| `POST /chamados` | SOLICITANTE |
+| `GET /chamados`, `GET /chamados/{id}` | ADMIN (todos), TECNICO (setor), SOLICITANTE (próprios) |
+| `PATCH /chamados/{id}/assumir`, `PATCH /chamados/{id}/resolver` | TECNICO do setor; resolver exige ser o técnico atribuído |
+| `POST /chamados/{id}/interacoes` | Solicitante dono ou técnico atribuído |
+| `PATCH /chamados/{id}/cancelar` | Solicitante dono, enquanto aberto |
+| `/swagger-ui/index.html`, `/v3/api-docs/**` | Público |
+
+Respostas de autenticação e autorização usam JSON com status `401` e `403`. Os filtros aceitam paginação por `page`, `size` (máximo 50) e `sort`.
+
+## Fluxo demonstrativo
+
+1. Registre um solicitante e faça login como ADMIN.
+2. Crie um técnico com `POST /usuarios` (inclua `name`, `email`, `registration`, `password`, `type: "TECNICO"` e `departmentId`).
+3. Faça login como solicitante e crie chamado em `POST /chamados` com `title`, `description`, `location`, `priority` e `categoryId`.
+4. Faça login como técnico do setor e execute `PATCH /chamados/{id}/assumir` sem corpo, adicione interação e resolva em `PATCH /chamados/{id}/resolver` com `{"solution":"..."}`.
+5. Tente consultar, como outro solicitante, o chamado alheio para demonstrar o `403`.
+
+Uma coleção HTTP editável com o fluxo de autenticação e chamados está em [`chamados.http`](chamados.http). A documentação OpenAPI fica no Swagger.
+
+## Persistência
+
+As migrations Flyway criam o esquema e dados iniciais em `src/main/resources/db/migration`. O Hibernate usa `ddl-auto=validate`; alterações de banco entram em uma migration nova.

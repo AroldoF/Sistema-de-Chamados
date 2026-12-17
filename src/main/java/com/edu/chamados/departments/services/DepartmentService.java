@@ -9,6 +9,8 @@ import com.edu.chamados.shared.exceptions.BusinessRuleException;
 import com.edu.chamados.shared.exceptions.ResourceNotFoundException;
 import com.edu.chamados.shared.web.PageResponse;
 import com.edu.chamados.tickets.repositories.TicketRepository;
+import com.edu.chamados.departments.mappers.DepartmentMapper;
+import com.edu.chamados.departments.mappers.CategoryMapper;
 import jakarta.transaction.Transactional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -23,33 +25,34 @@ public class DepartmentService {
     private final DepartmentRepository departmentRepository;
     private final CategoryRepository categoryRepository;
     private final TicketRepository ticketRepository;
+    private final DepartmentMapper departmentMapper; private final CategoryMapper categoryMapper;
 
     public DepartmentService(DepartmentRepository departmentRepository, CategoryRepository categoryRepository,
-                             TicketRepository ticketRepository) {
+                             TicketRepository ticketRepository, DepartmentMapper departmentMapper, CategoryMapper categoryMapper) {
         this.departmentRepository = departmentRepository;
         this.categoryRepository = categoryRepository;
         this.ticketRepository = ticketRepository;
+        this.departmentMapper=departmentMapper; this.categoryMapper=categoryMapper;
     }
 
     public DepartmentResponse createDepartment(DepartmentRequest request) {
         if (departmentRepository.existsByCodeIgnoreCase(request.code())) throw new BusinessRuleException("A sigla já está em uso.");
-        Department department = new Department();
-        apply(department, request);
-        return toResponse(departmentRepository.save(department));
+        Department department = departmentMapper.toEntity(request); department.setCode(request.code().toUpperCase());
+        return departmentMapper.toResponse(departmentRepository.save(department));
     }
 
     public PageResponse<DepartmentResponse> listDepartments(String name, Pageable pageable) {
         Specification<Department> spec = (root, query, cb) -> name == null || name.isBlank() ? null : cb.like(cb.lower(root.get("name")), "%" + name.toLowerCase() + "%");
-        return page(departmentRepository.findAll(spec, pageable), DepartmentService::toResponse);
+        return page(departmentRepository.findAll(spec, pageable), departmentMapper::toResponse);
     }
 
-    public DepartmentResponse getDepartment(Long id) { return toResponse(findDepartment(id)); }
+    public DepartmentResponse getDepartment(Long id) { return departmentMapper.toResponse(findDepartment(id)); }
 
     public DepartmentResponse updateDepartment(Long id, DepartmentRequest request) {
         Department department = findDepartment(id);
         if (departmentRepository.existsByCodeIgnoreCaseAndIdNot(request.code(), id)) throw new BusinessRuleException("A sigla já está em uso.");
-        apply(department, request);
-        return toResponse(department);
+        departmentMapper.update(request, department); department.setCode(request.code().toUpperCase());
+        return departmentMapper.toResponse(department);
     }
 
     public void deleteDepartment(Long id) {
@@ -60,8 +63,8 @@ public class DepartmentService {
     }
 
     public CategoryResponse createCategory(CategoryRequest request) {
-        Category category = new Category(); apply(category, request);
-        return toResponse(categoryRepository.save(category));
+        Category category = categoryMapper.toEntity(request); category.setDepartment(findDepartment(request.departmentId()));
+        return categoryMapper.toResponse(categoryRepository.save(category));
     }
 
     public PageResponse<CategoryResponse> listCategories(String name, Long departmentId, Pageable pageable) {
@@ -71,7 +74,7 @@ public class DepartmentService {
             if (departmentId != null) predicates.getExpressions().add(cb.equal(root.get("department").get("id"), departmentId));
             return predicates;
         };
-        return page(categoryRepository.findAll(spec, pageable), DepartmentService::toResponse);
+        return page(categoryRepository.findAll(spec, pageable), categoryMapper::toResponse);
     }
 
     public PageResponse<CategoryResponse> listCategoriesByDepartment(Long departmentId, Pageable pageable) {
@@ -79,10 +82,10 @@ public class DepartmentService {
         return listCategories(null, departmentId, pageable);
     }
 
-    public CategoryResponse getCategory(Long id) { return toResponse(findCategory(id)); }
+    public CategoryResponse getCategory(Long id) { return categoryMapper.toResponse(findCategory(id)); }
 
     public CategoryResponse updateCategory(Long id, CategoryRequest request) {
-        Category category = findCategory(id); apply(category, request); return toResponse(category);
+        Category category = findCategory(id); categoryMapper.update(request, category); category.setDepartment(findDepartment(request.departmentId())); return categoryMapper.toResponse(category);
     }
 
     public void deleteCategory(Long id) {
@@ -91,11 +94,7 @@ public class DepartmentService {
         categoryRepository.delete(category);
     }
 
-    private void apply(Department target, DepartmentRequest source) { target.setName(source.name()); target.setCode(source.code().toUpperCase()); }
-    private void apply(Category target, CategoryRequest source) { target.setName(source.name()); target.setDescription(source.description()); target.setDepartment(findDepartment(source.departmentId())); }
     private Department findDepartment(Long id) { return departmentRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Setor não encontrado.")); }
     private Category findCategory(Long id) { return categoryRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Categoria não encontrada.")); }
-    private static DepartmentResponse toResponse(Department d) { return new DepartmentResponse(d.getId(), d.getName(), d.getCode()); }
-    private static CategoryResponse toResponse(Category c) { return new CategoryResponse(c.getId(), c.getName(), c.getDescription(), c.getDepartment().getId(), c.getDepartment().getName()); }
     private static <T, R> PageResponse<R> page(Page<T> page, java.util.function.Function<T, R> mapper) { return PageResponse.from(page.map(mapper)); }
 }

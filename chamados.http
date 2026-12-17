@@ -1,135 +1,58 @@
 @baseUrl = http://localhost:8080
+@token = cole_o_token_aqui
 
-### Listar setores
-GET {{baseUrl}}/setores?page=0&size=10&sort=name,asc
-
-### Criar setor
-POST {{baseUrl}}/setores
+### Criar solicitante (público)
+POST {{baseUrl}}/auth/registrar
 Content-Type: application/json
 
-{
-  "name": "Biblioteca",
-  "code": "BIB"
-}
+{"name":"Ana Solicitante","email":"ana@ifrn.edu.br","registration":"20260001","password":"Solicita@123"}
 
-### Consultar e atualizar setor
-GET {{baseUrl}}/setores/1
-
-PUT {{baseUrl}}/setores/1
+### Login ADMIN (salve o token retornado em @token)
+POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
-{
-  "name": "Coordenação de Tecnologia da Informação",
-  "code": "COTIC"
-}
+{"email":"admin@ifrn.edu.br","password":"Admin@123"}
 
-### Excluir setor sem categorias ou chamados
-DELETE {{baseUrl}}/setores/3
-
-### Listar e criar categorias
-GET {{baseUrl}}/categorias?setorId=1
-
-POST {{baseUrl}}/categorias
-Content-Type: application/json
-
-{
-  "name": "Sistemas",
-  "description": "Sistemas institucionais e contas.",
-  "departmentId": 1
-}
-
-### Consultar, atualizar e excluir categoria
-GET {{baseUrl}}/categorias/1
-
-PUT {{baseUrl}}/categorias/1
-Content-Type: application/json
-
-{
-  "name": "Hardware",
-  "description": "Computadores, projetores e periféricos.",
-  "departmentId": 1
-}
-
-DELETE {{baseUrl}}/categorias/5
-
-### Categorias de um setor
-GET {{baseUrl}}/setores/1/categorias
-
-### Listar, criar, consultar e atualizar usuários
-GET {{baseUrl}}/usuarios?tipo=TECNICO&setorId=1
-
+### Criar técnico (ADMIN)
 POST {{baseUrl}}/usuarios
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{
-  "name": "Eduardo Técnico",
-  "email": "eduardo@ifrn.edu.br",
-  "registration": "20260005",
-  "type": "TECNICO",
-  "departmentId": 1
-}
+{"name":"Carla Técnica","email":"carla@ifrn.edu.br","registration":"20260003","password":"Tecnica@123","type":"TECNICO","departmentId":1}
 
-GET {{baseUrl}}/usuarios/1
-
-PUT {{baseUrl}}/usuarios/1
-Content-Type: application/json
-
-{
-  "name": "Ana Solicitante",
-  "email": "ana@ifrn.edu.br",
-  "registration": "20260001",
-  "type": "SOLICITANTE"
-}
-
-### Abrir e filtrar chamados
+### Criar chamado (troque para o token do solicitante)
 POST {{baseUrl}}/chamados
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{
-  "title": "Projetor sem imagem",
-  "description": "O projetor da sala 12 liga, mas não exibe imagem.",
-  "location": "Sala 12",
-  "priority": "ALTA",
-  "requesterId": 1,
-  "categoryId": 1
-}
+{"title":"Projetor sem imagem","description":"O projetor da sala 12 liga, mas não exibe imagem.","location":"Sala 12","priority":"ALTA","categoryId":1}
 
-GET {{baseUrl}}/chamados?status=ABERTO&setorId=1&prioridade=ALTA&page=0&size=10&sort=dataAbertura,desc
+### Listar chamados conforme o perfil do token
+GET {{baseUrl}}/chamados?status=ABERTO&page=0&size=10&sort=openingDate,desc
+Authorization: Bearer {{token}}
 
-### Detalhar, assumir, interagir e resolver chamado
+### Consultar chamado (somente dono, técnico do setor ou ADMIN)
 GET {{baseUrl}}/chamados/1
+Authorization: Bearer {{token}}
 
+### Assumir chamado (token de técnico do setor)
 PATCH {{baseUrl}}/chamados/1/assumir
-Content-Type: application/json
+Authorization: Bearer {{token}}
 
-{
-  "technicianId": 3
-}
-
+### Registrar interação (solicitante dono ou técnico atribuído)
 POST {{baseUrl}}/chamados/1/interacoes
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{
-  "text": "Vou verificar o equipamento nesta manhã.",
-  "authorId": 3
-}
+{"text":"Vou verificar o equipamento nesta manhã."}
 
+### Resolver chamado (somente técnico atribuído)
 PATCH {{baseUrl}}/chamados/1/resolver
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{
-  "technicianId": 3,
-  "solution": "Cabo HDMI substituído e equipamento testado."
-}
+{"solution":"Cabo HDMI substituído e equipamento testado."}
 
-### Cancelar um chamado ainda aberto
-PATCH {{baseUrl}}/chamados/2/cancelar
-Content-Type: application/json
-
-{
-  "requesterId": 2
-}
-
-### Chamados de solicitante ou técnico
-GET {{baseUrl}}/usuarios/1/chamados?status=ABERTO
-GET {{baseUrl}}/usuarios/3/chamados?status=EM_ATENDIMENTO
+### Exemplo de acesso negado: use token de outro solicitante
+GET {{baseUrl}}/chamados/1
+Authorization: Bearer {{token}}

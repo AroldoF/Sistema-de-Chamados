@@ -15,6 +15,8 @@ import com.edu.chamados.tickets.repositories.TicketRepository;
 import com.edu.chamados.users.entities.UserAccount;
 import com.edu.chamados.users.entities.UserType;
 import com.edu.chamados.users.services.UserService;
+import com.edu.chamados.tickets.mappers.TicketMapper;
+import com.edu.chamados.tickets.mappers.InteractionMapper;
 import jakarta.transaction.Transactional;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -29,46 +31,51 @@ public class TicketService {
     private final InteractionRepository interactionRepository;
     private final CategoryRepository categoryRepository;
     private final UserService userService;
-    public TicketService(TicketRepository ticketRepository, InteractionRepository interactionRepository, CategoryRepository categoryRepository, UserService userService) { this.ticketRepository = ticketRepository; this.interactionRepository = interactionRepository; this.categoryRepository = categoryRepository; this.userService = userService; }
+    private final TicketMapper ticketMapper; private final InteractionMapper interactionMapper;
+    public TicketService(TicketRepository ticketRepository, InteractionRepository interactionRepository, CategoryRepository categoryRepository, UserService userService, TicketMapper ticketMapper, InteractionMapper interactionMapper) { this.ticketRepository = ticketRepository; this.interactionRepository = interactionRepository; this.categoryRepository = categoryRepository; this.userService = userService; this.ticketMapper=ticketMapper; this.interactionMapper=interactionMapper; }
 
-    public TicketResponse create(TicketCreateRequest request) {
-        UserAccount requester = userService.find(request.requesterId());
+    public TicketResponse create(TicketCreateRequest request, UserAccount requester) {
         if (requester.getType() != UserType.SOLICITANTE) throw new BusinessRuleException("Apenas solicitantes podem abrir chamados.");
-        Ticket ticket = new Ticket(); ticket.setTitle(request.title()); ticket.setDescription(request.description()); ticket.setLocation(request.location());
+        Ticket ticket = ticketMapper.toEntity(request);
         ticket.setPriority(request.priority() == null ? Priority.MEDIA : request.priority()); ticket.setStatus(TicketStatus.ABERTO); ticket.setOpeningDate(LocalDateTime.now());
         ticket.setRequester(requester); ticket.setCategory(findCategory(request.categoryId()));
-        return toResponse(ticketRepository.save(ticket));
+        return ticketMapper.toResponse(ticketRepository.save(ticket));
     }
-    public PageResponse<TicketResponse> list(TicketStatus status, Priority priority, Long departmentId, Long categoryId, Long requesterId, Long technicianId, LocalDate startDate, LocalDate endDate, Pageable pageable) {
-        return PageResponse.from(ticketRepository.findAll(spec(status, priority, departmentId, categoryId, requesterId, technicianId, startDate, endDate), pageable).map(TicketService::toResponse));
+    public PageResponse<TicketResponse> list(TicketStatus status, Priority priority, Long departmentId, Long categoryId, Long requesterId, Long technicianId, LocalDate startDate, LocalDate endDate, Pageable pageable, UserAccount actor) {
+        Specification<Ticket> criteria = spec(status, priority, departmentId, categoryId, requesterId, technicianId, startDate, endDate);
+        if(actor.getType()==UserType.SOLICITANTE) criteria=criteria.and((r,q,c)->c.equal(r.get("requester").get("id"),actor.getId()));
+        if(actor.getType()==UserType.TECNICO) criteria=criteria.and((r,q,c)->c.equal(r.get("category").get("department").get("id"),actor.getDepartment().getId()));
+        return PageResponse.from(ticketRepository.findAll(criteria, pageable).map(ticketMapper::toResponse));
     }
-    public TicketDetailsResponse get(Long id) { Ticket ticket = find(id); return new TicketDetailsResponse(toResponse(ticket), ticket.getInteractions().stream().map(TicketService::toResponse).toList()); }
-    public TicketResponse assume(Long id, AssumeTicketRequest request) {
-        Ticket ticket = find(id); ensureOpen(ticket, "assumido"); UserAccount technician = userService.find(request.technicianId());
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('ADMIN','TECNICO','SOLICITANTE')")
+    public TicketDetailsResponse get(Long id, UserAccount actor) { Ticket ticket = find(id); authorizeView(ticket, actor); return new TicketDetailsResponse(ticketMapper.toResponse(ticket), interactionMapper.toResponseList(ticket.getInteractions())); }
+    public TicketResponse assume(Long id, UserAccount technician) {
+        Ticket ticket = find(id); ensureOpen(ticket, "assumido");
         if (technician.getType() != UserType.TECNICO) throw new BusinessRuleException("O usuário informado não é técnico.");
-        if (technician.getDepartment() == null || !technician.getDepartment().getId().equals(ticket.getCategory().getDepartment().getId())) throw new BusinessRuleException("O técnico não pertence ao setor da categoria do chamado.");
-        ticket.setTechnician(technician); ticket.setStatus(TicketStatus.EM_ATENDIMENTO); return toResponse(ticket);
+        if (technician.getDepartment() == null || !technician.getDepartment().getId().equals(ticket.getCategory().getDepartment().getId())) throw new org.springframework.security.access.AccessDeniedException("Acesso negado.");
+        ticket.setTechnician(technician); ticket.setStatus(TicketStatus.EM_ATENDIMENTO); return ticketMapper.toResponse(ticket);
     }
-    public TicketResponse resolve(Long id, ResolveTicketRequest request) {
-        Ticket ticket = find(id); ensureActive(ticket); ensureAssignedTechnician(ticket, request.technicianId());
-        ticket.setSolution(request.solution()); ticket.setClosingDate(LocalDateTime.now()); ticket.setStatus(TicketStatus.RESOLVIDO); return toResponse(ticket);
+    public TicketResponse resolve(Long id, ResolveTicketRequest request, UserAccount technician) {
+        Ticket ticket = find(id); ensureActive(ticket); ensureAssignedTechnician(ticket, technician.getId());
+        if(!sameDepartment(ticket, technician)) throw new BusinessRuleException("O técnico não pertence ao setor deste chamado.");
+        ticket.setSolution(request.solution()); ticket.setClosingDate(LocalDateTime.now()); ticket.setStatus(TicketStatus.RESOLVIDO); return ticketMapper.toResponse(ticket);
     }
-    public TicketResponse cancel(Long id, CancelTicketRequest request) {
+    public TicketResponse cancel(Long id, UserAccount requester) {
         Ticket ticket = find(id); ensureOpen(ticket, "cancelado");
-        if (!ticket.getRequester().getId().equals(request.requesterId())) throw new BusinessRuleException("Somente o solicitante do chamado pode cancelá-lo.");
-        ticket.setStatus(TicketStatus.CANCELADO); return toResponse(ticket);
+        if (!ticket.getRequester().getId().equals(requester.getId())) throw new org.springframework.security.access.AccessDeniedException("Acesso negado.");
+        ticket.setStatus(TicketStatus.CANCELADO); return ticketMapper.toResponse(ticket);
     }
-    public InteractionResponse addInteraction(Long id, InteractionRequest request) {
+    public InteractionResponse addInteraction(Long id, InteractionRequest request, UserAccount author) {
         Ticket ticket = find(id); if (ticket.getStatus() == TicketStatus.RESOLVIDO || ticket.getStatus() == TicketStatus.CANCELADO) throw new BusinessRuleException("Chamados encerrados não aceitam novas interações.");
-        UserAccount author = userService.find(request.authorId()); boolean requester = ticket.getRequester().getId().equals(author.getId()); boolean technician = ticket.getTechnician() != null && ticket.getTechnician().getId().equals(author.getId());
-        if (!requester && !technician) throw new BusinessRuleException("Apenas o solicitante ou o técnico atribuído podem interagir no chamado.");
-        Interaction interaction = new Interaction(); interaction.setTicket(ticket); interaction.setAuthor(author); interaction.setText(request.text()); interaction.setDateTime(LocalDateTime.now()); return toResponse(interactionRepository.save(interaction));
+        boolean requester = ticket.getRequester().getId().equals(author.getId()); boolean technician = ticket.getTechnician() != null && ticket.getTechnician().getId().equals(author.getId());
+        if (!requester && !technician) throw new org.springframework.security.access.AccessDeniedException("Acesso negado.");
+        Interaction interaction = interactionMapper.toEntity(request); interaction.setTicket(ticket); interaction.setAuthor(author); interaction.setDateTime(LocalDateTime.now()); return interactionMapper.toResponse(interactionRepository.save(interaction));
     }
     public PageResponse<TicketResponse> listByUser(Long userId, TicketStatus status, Pageable pageable) {
         UserAccount user = userService.find(userId);
         Specification<Ticket> spec = user.getType() == UserType.SOLICITANTE ? (root, query, cb) -> cb.equal(root.get("requester").get("id"), userId) : (root, query, cb) -> cb.equal(root.get("technician").get("id"), userId);
         if (status != null) spec = spec.and((root, query, cb) -> cb.equal(root.get("status"), status));
-        return PageResponse.from(ticketRepository.findAll(spec, pageable).map(TicketService::toResponse));
+        return PageResponse.from(ticketRepository.findAll(spec, pageable).map(ticketMapper::toResponse));
     }
     private Specification<Ticket> spec(TicketStatus status, Priority priority, Long departmentId, Long categoryId, Long requesterId, Long technicianId, LocalDate startDate, LocalDate endDate) { return (root, query, cb) -> {
         var p = cb.conjunction();
@@ -80,7 +87,12 @@ public class TicketService {
     private Category findCategory(Long id) { return categoryRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Categoria não encontrada.")); }
     private void ensureOpen(Ticket ticket, String action) { if (ticket.getStatus() != TicketStatus.ABERTO) throw new BusinessRuleException("Apenas chamados abertos podem ser " + action + "s."); }
     private void ensureActive(Ticket ticket) { if (ticket.getStatus() != TicketStatus.EM_ATENDIMENTO) throw new BusinessRuleException("Apenas chamados em atendimento podem ser resolvidos."); }
-    private void ensureAssignedTechnician(Ticket ticket, Long technicianId) { if (ticket.getTechnician() == null || !ticket.getTechnician().getId().equals(technicianId)) throw new BusinessRuleException("Somente o técnico atribuído pode resolver o chamado."); }
-    private static TicketResponse toResponse(Ticket t) { return new TicketResponse(t.getId(), t.getTitle(), t.getDescription(), t.getLocation(), t.getPriority(), t.getStatus(), t.getOpeningDate(), t.getClosingDate(), t.getSolution(), t.getRequester().getId(), t.getRequester().getName(), t.getCategory().getId(), t.getCategory().getName(), t.getCategory().getDepartment().getId(), t.getTechnician() == null ? null : t.getTechnician().getId(), t.getTechnician() == null ? null : t.getTechnician().getName()); }
-    private static InteractionResponse toResponse(Interaction i) { return new InteractionResponse(i.getId(), i.getText(), i.getDateTime(), i.getAuthor().getId(), i.getAuthor().getName()); }
+    private void ensureAssignedTechnician(Ticket ticket, Long technicianId) { if (ticket.getTechnician() == null || !ticket.getTechnician().getId().equals(technicianId)) throw new org.springframework.security.access.AccessDeniedException("Acesso negado."); }
+    private boolean sameDepartment(Ticket ticket, UserAccount tech) { return tech.getDepartment()!=null && tech.getDepartment().getId().equals(ticket.getCategory().getDepartment().getId()); }
+    private void authorizeView(Ticket ticket, UserAccount actor) {
+        if(actor.getType()==UserType.ADMIN) return;
+        if(actor.getType()==UserType.SOLICITANTE && ticket.getRequester().getId().equals(actor.getId())) return;
+        if(actor.getType()==UserType.TECNICO && sameDepartment(ticket, actor)) return;
+        throw new org.springframework.security.access.AccessDeniedException("Acesso negado.");
+    }
 }
